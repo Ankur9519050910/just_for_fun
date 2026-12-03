@@ -10,8 +10,9 @@ export interface ChatStreamCallbacks {
   onHotelResults?: (data: { hotels: NormalizedHotelOffer[]; count: number; source: string }) => void;
   onDestinationResults?: (data: { attractions: any[]; weather: any[] }) => void;
   onItineraryReady?: (data: { days: DayItinerary[]; budget: BudgetOptimizationResult }) => void;
+  onTripPersisted?: (data: { tripId: string; itineraryId?: string; days: DayItinerary[]; budget: BudgetOptimizationResult }) => void;
   onPlanReady?: (plan: { summary: string; status: string }) => void;
-  onDone?: (data: { conversationId: string; threadId: string; status: string }) => void;
+  onDone?: (data: { conversationId: string; threadId: string; status: string; tripId?: string }) => void;
   onError?: (error: { code: string; message: string }) => void;
 }
 
@@ -115,6 +116,9 @@ export async function sendChatMessageStream(
             break;
           case 'itinerary_ready':
             callbacks.onItineraryReady?.(parsed);
+            break;
+          case 'trip_persisted':
+            callbacks.onTripPersisted?.(parsed);
             break;
           case 'plan_ready':
             callbacks.onPlanReady?.(parsed);

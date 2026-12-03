@@ -141,6 +141,8 @@ model ItineraryActivity {
   latitude      Float
   longitude     Float
   estimatedCost Float     @default(0.0)
+  durationMins  Int       @default(90)
+  isApproved    Boolean   @default(false)
   category      String
   bookingUrl    String?
   sortOrder     Int       @default(0)

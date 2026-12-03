@@ -99,6 +99,7 @@ export interface Trip {
 }
 
 export interface ItineraryActivityItem {
+  id?: string;
   timeSlot: 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT';
   startTime: string;
   endTime: string;
@@ -108,6 +109,8 @@ export interface ItineraryActivityItem {
   latitude?: number | null;
   longitude?: number | null;
   estimatedCost: number;
+  durationMins?: number;
+  isApproved?: boolean;
   category: string;
   bookingUrl?: string;
 }

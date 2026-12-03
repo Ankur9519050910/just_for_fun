@@ -580,12 +580,6 @@ export class TravelAgentOrchestrator {
     const finalSnapshot = await graph.getState(config);
     const finalState = (finalSnapshot?.values || latestState) as TravelWorkflowState;
 
-    sseHandler?.emit('done', {
-      conversationId: input.conversationId,
-      threadId: input.threadId,
-      status: finalState.status
-    });
-
     return finalState;
   }
 }

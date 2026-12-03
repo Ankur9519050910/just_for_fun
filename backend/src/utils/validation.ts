@@ -37,6 +37,36 @@ export const createTripSchema = z.object({
   metadata: z.record(z.unknown()).optional()
 });
 
+export const addActivitySchema = z.object({
+  dayNumber: z.number().int().min(1).max(60),
+  title: z.string().trim().min(1, 'Activity title is required').max(200),
+  description: z.string().trim().max(1000).optional(),
+  locationName: z.string().trim().min(1, 'Location name is required').max(200),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  estimatedCost: z.number().min(0, 'Estimated cost cannot be negative').max(10000000).optional(),
+  durationMins: z.number().int().min(15, 'Duration must be at least 15 mins').max(1440).optional(),
+  category: z.enum(['HERITAGE', 'SIGHTSEEING', 'DINING', 'ADVENTURE', 'RELAXATION', 'TRANSIT']).optional(),
+  timeSlot: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']).optional(),
+  isApproved: z.boolean().optional()
+});
+
+export const updateActivitySchema = addActivitySchema
+  .omit({ dayNumber: true })
+  .partial();
+
+export const reorderActivitySchema = z.object({
+  activityId: z.string().uuid('Invalid activityId UUID'),
+  targetDayNumber: z.number().int().min(1).max(60),
+  targetIndex: z.number().int().min(0)
+});
+
+export const regenerateDaySchema = z.object({
+  overwriteApproved: z.boolean().optional(),
+  confirmOverwriteApproved: z.boolean().optional(),
+  vibe: z.array(z.string().trim()).optional()
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;

@@ -142,6 +142,8 @@ export class ChatController {
         }
       });
 
+      let createdTripId: string | undefined;
+
       // If planning succeeded, create or update Trip in DB
       if (finalState.status === 'COMPLETED' && finalState.extractedIntent.destination) {
         const intent = finalState.extractedIntent;
@@ -204,10 +206,14 @@ export class ChatController {
           }
         });
 
+        createdTripId = trip.id;
+        let createdItineraryId: string | undefined;
+        let hydratedDays: DayItinerary[] = finalState.itinerary || [];
+
         // Persist generated itinerary and activities if available
         if (finalState.itinerary && finalState.itinerary.length > 0) {
           const totalCost = finalState.budgetBreakdown?.totalProjectedSpend || 0;
-          await prisma.itinerary.create({
+          const createdItinerary = await prisma.itinerary.create({
             data: {
               tripId: trip.id,
               version: 1,
@@ -216,23 +222,65 @@ export class ChatController {
               totalCost: totalCost as any,
               activities: {
                 create: finalState.itinerary.flatMap((day: DayItinerary) =>
-                  day.activities.map((a: ItineraryActivityItem, idx: number) => ({
-                    dayNumber: day.dayNumber,
-                    timeSlot: a.timeSlot,
-                    startTime: a.startTime,
-                    endTime: a.endTime,
-                    title: a.title,
-                    description: a.description,
-                    locationName: a.locationName,
-                    latitude: typeof a.latitude === 'number' && !isNaN(a.latitude) ? a.latitude : 0,
-                    longitude: typeof a.longitude === 'number' && !isNaN(a.longitude) ? a.longitude : 0,
-                    estimatedCost: a.estimatedCost as any,
-                    category: a.category,
-                    sortOrder: idx
-                  }))
+                  day.activities.map((a: ItineraryActivityItem, idx: number) => {
+                    let durationMins = a.durationMins || 90;
+                    if (!a.durationMins && a.startTime && a.endTime) {
+                      const [sh, sm] = a.startTime.split(':').map(Number);
+                      const [eh, em] = a.endTime.split(':').map(Number);
+                      if (!isNaN(sh) && !isNaN(sm) && !isNaN(eh) && !isNaN(em)) {
+                        const diff = (eh * 60 + em) - (sh * 60 + sm);
+                        if (diff > 0) durationMins = diff;
+                      }
+                    }
+                    return {
+                      dayNumber: day.dayNumber,
+                      timeSlot: a.timeSlot,
+                      startTime: a.startTime,
+                      endTime: a.endTime,
+                      title: a.title,
+                      description: a.description,
+                      locationName: a.locationName,
+                      latitude: typeof a.latitude === 'number' && !isNaN(a.latitude) ? a.latitude : 0,
+                      longitude: typeof a.longitude === 'number' && !isNaN(a.longitude) ? a.longitude : 0,
+                      estimatedCost: a.estimatedCost as any,
+                      durationMins,
+                      isApproved: false,
+                      category: a.category,
+                      sortOrder: idx
+                    };
+                  })
                 )
               }
+            },
+            include: {
+              activities: {
+                orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }]
+              }
             }
+          });
+
+          createdItineraryId = createdItinerary.id;
+          hydratedDays = finalState.itinerary.map((day) => {
+            const dbActs = createdItinerary.activities.filter((act) => act.dayNumber === day.dayNumber);
+            return {
+              ...day,
+              activities: dbActs.map((act) => ({
+                id: act.id,
+                timeSlot: act.timeSlot as ItineraryActivityItem['timeSlot'],
+                startTime: act.startTime || '',
+                endTime: act.endTime || '',
+                title: act.title,
+                description: act.description,
+                locationName: act.locationName,
+                latitude: act.latitude === 0 && act.longitude === 0 ? null : act.latitude,
+                longitude: act.latitude === 0 && act.longitude === 0 ? null : act.longitude,
+                estimatedCost: Number(act.estimatedCost) || 0,
+                durationMins: act.durationMins,
+                isApproved: act.isApproved,
+                category: act.category as ItineraryActivityItem['category'],
+                bookingUrl: act.bookingUrl || undefined
+              }))
+            };
           });
         }
 
@@ -240,6 +288,26 @@ export class ChatController {
         await prisma.conversation.update({
           where: { id: activeConversationId },
           data: { tripId: trip.id }
+        });
+
+        // Emit trip_persisted ONLY after Trip, Itinerary, and ItineraryActivity persistence completes
+        if (sseHandler.isConnected) {
+          sseHandler.emit('trip_persisted', {
+            tripId: trip.id,
+            itineraryId: createdItineraryId,
+            days: hydratedDays,
+            budget: finalState.budgetBreakdown
+          });
+        }
+      }
+
+      // Emit done ONLY after persistence and trip_persisted delivery are complete
+      if (sseHandler.isConnected) {
+        sseHandler.emit('done', {
+          conversationId: activeConversationId,
+          threadId: activeConversationId,
+          status: finalState.status,
+          tripId: createdTripId
         });
       }
     } catch (error: any) {

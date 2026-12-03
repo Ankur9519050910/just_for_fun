@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { tripService } from '../services/tripService';
+import { itineraryMutationService } from '../services/itineraryMutationService';
 import { prisma } from '../db/prisma';
 import { optimizeBudget } from '../services/budgetOptimizer';
 import { NormalizedFlightOffer, NormalizedHotelOffer, DestinationAttraction } from '../agent/types';
@@ -23,9 +24,14 @@ export class TripController {
       const userId = req.user!.userId;
       const { tripId } = req.params;
       const trip = await tripService.getTripById(tripId, userId);
+      const hydrated = await itineraryMutationService.getHydratedItineraryAndBudget(tripId, userId);
       res.status(200).json({
         success: true,
-        data: { trip }
+        data: {
+          trip,
+          days: hydrated?.days || [],
+          budgetBreakdown: hydrated?.budgetBreakdown || null
+        }
       });
     } catch (error) {
       next(error);
@@ -159,6 +165,92 @@ export class TripController {
       res.status(200).json({
         success: true,
         data: { optimization: result }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addItineraryActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.userId;
+      const { tripId } = req.params;
+      const result = await itineraryMutationService.addActivity(tripId, userId, req.body);
+      res.status(201).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateItineraryActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.userId;
+      const { tripId, activityId } = req.params;
+      if (!req.body || Object.keys(req.body).length === 0) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: 'At least one update field must be provided' }
+        });
+        return;
+      }
+      const result = await itineraryMutationService.updateActivity(tripId, userId, activityId, req.body);
+      res.status(200).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteItineraryActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.userId;
+      const { tripId, activityId } = req.params;
+      const result = await itineraryMutationService.deleteActivity(tripId, userId, activityId);
+      res.status(200).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reorderItineraryActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.userId;
+      const { tripId } = req.params;
+      const result = await itineraryMutationService.reorderActivity(tripId, userId, req.body);
+      res.status(200).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async regenerateItineraryDay(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.userId;
+      const { tripId, dayNumber } = req.params;
+      const parsedDay = Number(dayNumber);
+      if (!Number.isInteger(parsedDay) || parsedDay < 1) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: 'dayNumber must be a positive integer' }
+        });
+        return;
+      }
+
+      const result = await itineraryMutationService.regenerateDay(tripId, userId, parsedDay, req.body || {});
+      res.status(200).json({
+        success: true,
+        data: result
       });
     } catch (error) {
       next(error);

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Send,
   Sparkles,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/layout/Navbar';
 import { sendChatMessageStream } from '../api/chatStreamApi';
+import { tripsApi } from '../api/tripsApi';
 import {
   NormalizedFlightOffer,
   NormalizedHotelOffer,
@@ -43,6 +45,8 @@ export const WorkspacePage: React.FC = () => {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tripId, setTripId] = useState<string | undefined>(searchParams.get('tripId') || undefined);
   const [inputText, setInputText] = useState('');
   const [activeTab, setActiveTab] = useState<'flights' | 'hotels' | 'attractions' | 'itinerary' | 'map' | 'budget'>('flights');
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
@@ -69,6 +73,52 @@ export const WorkspacePage: React.FC = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages, currentStep]);
+
+  // Hydrate persisted trip on page refresh / URL tripId
+  useEffect(() => {
+    const urlTripId = searchParams.get('tripId');
+    if (!urlTripId) return;
+
+    let cancelled = false;
+    tripsApi
+      .getTripDetails(urlTripId)
+      .then((res) => {
+        if (cancelled) return;
+        setTripId(res.trip.id);
+        if (res.trip.flightOptions) setFlights(res.trip.flightOptions);
+        if (res.trip.hotelOptions) {
+          setHotels(res.trip.hotelOptions);
+          if (res.trip.hotelOptions[0]?.latitude && res.trip.hotelOptions[0]?.longitude) {
+            setDestinationCoords({
+              lat: res.trip.hotelOptions[0].latitude,
+              lng: res.trip.hotelOptions[0].longitude
+            });
+          }
+        }
+        if (res.days && res.days.length > 0) {
+          setItinerary(res.days);
+          setActiveTab('itinerary');
+        }
+        if (res.budgetBreakdown) {
+          setBudgetBreakdown(res.budgetBreakdown);
+        }
+        setExtractedIntent({
+          destination: res.trip.destination,
+          origin: res.trip.origin,
+          totalDays: res.trip.totalDays,
+          travelers: res.trip.travelers,
+          totalBudget: res.trip.totalBudget,
+          currency: res.trip.currency
+        });
+      })
+      .catch(() => {
+        // Ignore invalid/unauthorized tripId in URL
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams]);
 
   const handleSendMessage = async (customText?: string) => {
     const textToSend = customText || inputText;
@@ -138,6 +188,16 @@ export const WorkspacePage: React.FC = () => {
             if (data.days && data.days.length > 0) {
               setActiveTab('itinerary');
             }
+          },
+          onTripPersisted: (data) => {
+            setTripId(data.tripId);
+            if (data.days && data.days.length > 0) {
+              setItinerary(data.days);
+            }
+            if (data.budget) {
+              setBudgetBreakdown(data.budget);
+            }
+            setSearchParams({ tripId: data.tripId }, { replace: true });
           },
           onPlanReady: (plan) => {
             setMessages((prev) => [
@@ -578,7 +638,15 @@ export const WorkspacePage: React.FC = () => {
             )}
 
             {activeTab === 'itinerary' && (
-              <ItineraryTab itinerary={itinerary} />
+              <ItineraryTab
+                itinerary={itinerary}
+                tripId={tripId}
+                currency={extractedIntent?.currency || 'INR'}
+                onItineraryMutated={(days, budget) => {
+                  setItinerary(days);
+                  setBudgetBreakdown(budget);
+                }}
+              />
             )}
 
             {activeTab === 'map' && (

@@ -184,6 +184,8 @@ model ItineraryActivity {
   latitude      Float
   longitude     Float
   estimatedCost Decimal   @default(0.0) @db.Decimal(10, 2)
+  durationMins  Int       @default(90)
+  isApproved    Boolean   @default(false)
   category      String // SIGHTSEEING, DINING, ADVENTURE, RELAXATION, TRANSIT
   bookingUrl    String?
   sortOrder     Int       @default(0)

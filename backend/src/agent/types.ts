@@ -119,6 +119,7 @@ export interface TravelIntent {
 }
 
 export interface ItineraryActivityItem {
+  id?: string;
   timeSlot: 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT';
   startTime: string; // e.g. "09:00"
   endTime: string; // e.g. "12:00"
@@ -128,6 +129,8 @@ export interface ItineraryActivityItem {
   latitude?: number | null;
   longitude?: number | null;
   estimatedCost: number;
+  durationMins?: number;
+  isApproved?: boolean;
   category: 'HERITAGE' | 'SIGHTSEEING' | 'DINING' | 'ADVENTURE' | 'RELAXATION' | 'TRANSIT';
   bookingUrl?: string;
 }
@@ -203,6 +206,7 @@ export type SSEEventType =
   | 'hotel_results'
   | 'destination_results'
   | 'itinerary_ready'
+  | 'trip_persisted'
   | 'plan_ready'
   | 'done'
   | 'error';
