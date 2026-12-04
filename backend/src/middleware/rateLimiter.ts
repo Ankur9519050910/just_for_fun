@@ -27,3 +27,18 @@ export const apiLimiter = rateLimit({
     }
   }
 });
+
+export const chatLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // limit each IP to 30 AI workflow runs per 15 minutes
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: {
+    success: false,
+    error: {
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Too many AI planning requests. Please wait a few minutes before starting another search.'
+    }
+  }
+});

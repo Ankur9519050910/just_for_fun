@@ -2,7 +2,7 @@ import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
-import { apiLimiter } from './middleware/rateLimiter';
+import { apiLimiter, chatLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/errorHandler';
 import { authRoutes } from './routes/authRoutes';
 import { preferenceRoutes } from './routes/preferenceRoutes';
@@ -13,6 +13,9 @@ import { inventoryRoutes } from './routes/inventoryRoutes';
 
 export function createApp(): Application {
   const app: Application = express();
+
+  // Trust first proxy (Nginx, Render, Railway, Cloudflare) for accurate rate-limit IPs
+  app.set('trust proxy', 1);
 
   // Security headers
   app.use(helmet({
@@ -33,11 +36,12 @@ export function createApp(): Application {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-  // General rate limiter on standard JSON API routes (exclude streaming endpoint to prevent stream throttle)
+  // General rate limiter on standard JSON API routes & dedicated limiter for AI chat workflow
   app.use('/api/auth', apiLimiter);
   app.use('/api/preferences', apiLimiter);
   app.use('/api/trips', apiLimiter);
   app.use('/api/inventory', apiLimiter);
+  app.use('/api/chat', chatLimiter);
 
   // API Routes
   app.use('/api', healthRoutes);

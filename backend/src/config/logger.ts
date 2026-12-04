@@ -1,20 +1,70 @@
 type LogLevel = 'info' | 'warn' | 'error' | 'debug';
 
-interface LogPayload {
-  message: string;
-  level?: LogLevel;
-  timestamp?: string;
-  context?: string;
-  data?: unknown;
-  error?: unknown;
+const SENSITIVE_KEY_PATTERN =
+  /^(password|passwordHash|token|accessToken|access_token|refreshToken|refresh_token|jwt|secret|authorization|apiKey|api_key|clientSecret|client_secret|OPENAI_API_KEY|AMADEUS_CLIENT_SECRET|STRIPE_SECRET_KEY|RAZORPAY_KEY_SECRET|DATABASE_URL)$/i;
+
+function sanitizeString(str: string): string {
+  // Mask Bearer tokens and Postgres credentials in URLs
+  return str
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/(postgres(?:ql)?:\/\/[^:]+:)[^@]+(@)/gi, '$1[REDACTED]$2');
+}
+
+export function redactSensitiveData(value: unknown, depth = 0): unknown {
+  if (depth > 5 || value === null || value === undefined) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    return sanitizeString(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitiveData(item, depth + 1));
+  }
+
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: sanitizeString(value.message),
+      stack: process.env.NODE_ENV === 'production' ? undefined : value.stack
+    };
+  }
+
+  if (typeof value === 'object') {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEY_PATTERN.test(key)) {
+        sanitized[key] = '[REDACTED]';
+      } else {
+        sanitized[key] = redactSensitiveData(val, depth + 1);
+      }
+    }
+    return sanitized;
+  }
+
+  return value;
 }
 
 class Logger {
   private formatLog(level: LogLevel, message: string, context?: string, data?: unknown): string {
     const timestamp = new Date().toISOString();
+    const safeMessage = sanitizeString(message);
+    const safeData = data !== undefined ? redactSensitiveData(data) : undefined;
+
+    if (process.env.NODE_ENV === 'production') {
+      return JSON.stringify({
+        timestamp,
+        level: level.toUpperCase(),
+        context: context || 'App',
+        message: safeMessage,
+        ...(safeData !== undefined ? { data: safeData } : {})
+      });
+    }
+
     const ctx = context ? `[${context}]` : '';
-    const serializedData = data ? ` | ${JSON.stringify(data)}` : '';
-    return `[${timestamp}] [${level.toUpperCase()}] ${ctx} ${message}${serializedData}`;
+    const serializedData = safeData !== undefined ? ` | ${JSON.stringify(safeData)}` : '';
+    return `[${timestamp}] [${level.toUpperCase()}] ${ctx} ${safeMessage}${serializedData}`;
   }
 
   info(message: string, context?: string, data?: unknown): void {
@@ -26,9 +76,7 @@ class Logger {
   }
 
   error(message: string, context?: string, error?: unknown): void {
-    const errorDetails = error instanceof Error 
-      ? { name: error.name, message: error.message, stack: error.stack }
-      : error;
+    const errorDetails = redactSensitiveData(error);
     console.error(this.formatLog('error', message, context, errorDetails));
   }
 

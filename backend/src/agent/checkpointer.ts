@@ -5,35 +5,53 @@ import { logger } from '../config/logger';
 
 let checkpointerInstance: BaseCheckpointSaver | null = null;
 
+export function resetCheckpointerInstance(): void {
+  checkpointerInstance = null;
+}
+
 /**
  * Retrieves the checkpointer for LangGraph state persistence.
  *
  * PRODUCTION REQUIREMENT:
- * In production environments, DATABASE_URL must point to a live PostgreSQL database
- * (e.g. postgresql://user:pass@host:5432/ai_travel_companion) to ensure durable,
- * persistent checkpoints that survive process restarts.
- *
- * DEVELOPMENT / TESTING FALLBACK:
- * When DATABASE_URL does not point to PostgreSQL (e.g. file:./dev.db for SQLite or testing),
- * an in-memory MemorySaver is used. NOTE: MemorySaver is an in-memory fallback that
- * stores state in process memory and DOES NOT persist across process or server restarts.
+ * In production environments, DATABASE_URL MUST point to a live PostgreSQL database.
+ * Silent fallback to MemorySaver is strictly disabled in production so state loss
+ * across restarts or replicas is never hidden.
  */
-export async function getCheckpointer(): Promise<BaseCheckpointSaver> {
-  if (checkpointerInstance) {
+export async function getCheckpointer(
+  options?: { nodeEnv?: string; databaseUrl?: string }
+): Promise<BaseCheckpointSaver> {
+  if (checkpointerInstance && !options) {
     return checkpointerInstance;
   }
 
-  const isPostgres = env.DATABASE_URL.startsWith('postgres://') || env.DATABASE_URL.startsWith('postgresql://');
+  const nodeEnv = options?.nodeEnv ?? env.NODE_ENV;
+  const databaseUrl = options?.databaseUrl ?? env.DATABASE_URL;
+  const isProduction = nodeEnv === 'production';
+  const isPostgres = databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://');
+
+  if (isProduction && !isPostgres) {
+    const err = new Error(
+      'Production environment requires a PostgreSQL DATABASE_URL for durable LangGraph checkpoints. MemorySaver fallback is disabled in production.'
+    );
+    logger.error(err.message, 'Checkpointer');
+    throw err;
+  }
 
   if (isPostgres) {
     try {
       logger.info('Initializing production PostgresSaver for LangGraph checkpoints...', 'Checkpointer');
-      const saver = PostgresSaver.fromConnString(env.DATABASE_URL);
+      const saver = PostgresSaver.fromConnString(databaseUrl);
       await saver.setup();
-      checkpointerInstance = saver;
+      if (!options) {
+        checkpointerInstance = saver;
+      }
       logger.info('Durable PostgresSaver initialized successfully', 'Checkpointer');
-      return checkpointerInstance;
+      return saver;
     } catch (error: any) {
+      if (isProduction) {
+        logger.error('Failed to connect to PostgresSaver in production; refusing MemorySaver fallback', 'Checkpointer', error);
+        throw error;
+      }
       logger.warn('Failed to connect to PostgresSaver, falling back to in-memory checkpointer (MemorySaver)', 'Checkpointer', error.message);
     }
   }
@@ -42,6 +60,9 @@ export async function getCheckpointer(): Promise<BaseCheckpointSaver> {
     'PostgreSQL connection string not detected. Using ephemeral in-memory fallback (MemorySaver). NOTE: Checkpoints will not persist across server restarts. For production persistence, configure DATABASE_URL with PostgreSQL.',
     'Checkpointer'
   );
-  checkpointerInstance = new MemorySaver();
-  return checkpointerInstance;
+  const memorySaver = new MemorySaver();
+  if (!options) {
+    checkpointerInstance = memorySaver;
+  }
+  return memorySaver;
 }

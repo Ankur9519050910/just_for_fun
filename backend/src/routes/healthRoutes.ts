@@ -3,7 +3,7 @@ import { prisma } from '../db/prisma';
 
 const router = Router();
 
-router.get('/health', async (req: Request, res: Response) => {
+router.get('/health', async (_req: Request, res: Response) => {
   let dbStatus = 'disconnected';
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -12,8 +12,9 @@ router.get('/health', async (req: Request, res: Response) => {
     dbStatus = 'degraded';
   }
 
-  res.status(200).json({
-    status: 'ok',
+  const isHealthy = dbStatus === 'connected';
+  res.status(isHealthy ? 200 : 503).json({
+    status: isHealthy ? 'ok' : 'degraded',
     timestamp: new Date().toISOString(),
     service: 'ai-travel-companion-backend',
     version: '1.0.0',
