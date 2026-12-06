@@ -1,24 +1,36 @@
 # PostgreSQL Migration, Data Transition & Backup Guide
 
+## Directory Layout (Zero Mixing)
+Prisma automatically looks for a `migrations/` folder in the **same directory** as the `.prisma` schema file:
+- **Production PostgreSQL**: `backend/prisma/schema.prisma` + `backend/prisma/migrations/` (`provider = "postgresql"`)
+- **Local SQLite Dev/Tests**: `backend/prisma/sqlite/schema.prisma` + `backend/prisma/sqlite/migrations/` (`provider = "sqlite"`)
+
+Because they live in separate directories, `prisma migrate deploy --schema=prisma/schema.prisma` always uses the PostgreSQL migration history and never mixes with SQLite migrations.
+
 ## 1. Clean PostgreSQL Database Deployment
-To initialize a clean PostgreSQL database using the generated production migrations in `prisma/migrations_pg/`:
+To initialize a clean PostgreSQL database and record the migration in `_prisma_migrations`:
 
 ```bash
-# Set PostgreSQL connection string
 export DATABASE_URL="postgresql://user:password@host:5432/ai_travel_companion?sslmode=require"
 
-# Generate Prisma Client for PostgreSQL
+# 1. Generate Prisma Client for PostgreSQL
 npm run prisma:generate:pg
 
-# Apply PostgreSQL migrations (using a temporary/production migrations directory or prisma/migrations_pg)
-npx prisma db execute --file prisma/migrations_pg/20261204000000_init/migration.sql --schema=prisma/schema.prisma
+# 2. Apply all migrations cleanly and record them in _prisma_migrations
+npm run prisma:migrate:pg
+
+# 3. Verify migration status (should report 0 pending migrations)
+npx prisma migrate status --schema=prisma/schema.prisma
 ```
-*(Note: In containerized production builds where SQLite dev migrations are excluded, copy `prisma/migrations_pg` to `prisma/migrations` in the Dockerfile and run `npx prisma migrate deploy --schema=prisma/schema.prisma`.)*
 
 ## 2. Migrating Existing SQLite Data to PostgreSQL
 Before migrating any existing data:
-1. **Create a backup** of `prisma/dev.db`: `cp prisma/dev.db prisma/dev.db.bak.$(date +%Y%m%d%H%M%S)`
-2. **Type/Format Differences to Account For**:
+1. **Create a backup** of `prisma/sqlite/dev.db`:
+   ```bash
+   cp prisma/sqlite/dev.db prisma/sqlite/dev.db.bak.$(date +%Y%m%d%H%M%S)
+   ```
+2. **Initialize the target PostgreSQL schema** using `npm run prisma:migrate:pg` (never `prisma db execute`, which skips `_prisma_migrations`).
+3. **Transform SQLite types to PostgreSQL types during export/import**:
    - `UserPreference.preferredAirlines` & `dietaryPref`: Stored as JSON strings (`"[]"`) in SQLite; stored as native `TEXT[]` arrays in PostgreSQL. Parse JSON arrays before inserting into Postgres.
    - `Trip.metadata`, `Message.metadata`, `HotelOption.amenities`, `AgentRun.inputPayload`, `AgentRun.outputPayload`: Stored as stringified JSON in SQLite; stored as native `JSONB` in PostgreSQL. Parse JSON strings before inserting.
    - `Role`, `MessageRole`, `TripStatus`, `BookingType`, `BookingStatus`, `PaymentStatus`: Stored as `TEXT` in SQLite; enforced as strict PostgreSQL `ENUM`s. Validate all existing rows match enum values prior to import.

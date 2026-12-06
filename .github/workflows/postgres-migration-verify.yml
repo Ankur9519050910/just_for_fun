@@ -1,0 +1,118 @@
+name: PostgreSQL Migration & Build Verification
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify-postgres-migration:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+          POSTGRES_DB: ai_travel_companion_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Generate PostgreSQL Prisma Client & Deploy Migrations to Clean DB
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/ai_travel_companion_test
+        run: |
+          npm run prisma:generate:pg
+          npm run prisma:migrate:pg
+          npx prisma migrate status --schema=prisma/schema.prisma
+
+      - name: Verify Tables, Enums, Indexes, Foreign Keys & Basic Prisma CRUD on PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/ai_travel_companion_test
+        run: |
+          node -e '
+            const { PrismaClient } = require("@prisma/client");
+            const prisma = new PrismaClient();
+            async function main() {
+              const migrations = await prisma.$queryRaw`SELECT migration_name, finished_at FROM _prisma_migrations`;
+              console.log("Recorded _prisma_migrations:", migrations);
+              if (!migrations.length || !migrations[0].finished_at) throw new Error("Migration not recorded in _prisma_migrations");
+
+              const tables = await prisma.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = '\''public'\''`;
+              console.log("PostgreSQL tables count:", tables.length);
+              if (tables.length < 10) throw new Error("Expected all application tables in PostgreSQL");
+
+              const enums = await prisma.$queryRaw`SELECT typname FROM pg_type WHERE typtype = '\''e'\''`;
+              console.log("PostgreSQL enums:", enums.map(e => e.typname));
+              if (enums.length < 6) throw new Error("Expected PostgreSQL ENUM types");
+
+              const fks = await prisma.$queryRaw`SELECT constraint_name FROM information_schema.table_constraints WHERE constraint_type = '\''FOREIGN KEY'\'' AND table_schema = '\''public'\''`;
+              console.log("Foreign keys count:", fks.length);
+              if (fks.length < 10) throw new Error("Expected foreign key constraints");
+
+              // Basic Prisma CRUD smoke test
+              const user = await prisma.user.create({
+                data: { email: "ci_pg_verify@example.com", passwordHash: "hash", name: "CI Verify" }
+              });
+              const trip = await prisma.trip.create({
+                data: {
+                  userId: user.id,
+                  title: "CI PG Trip",
+                  destination: "Goa",
+                  origin: "CCU",
+                  startDate: new Date("2026-12-10"),
+                  endDate: new Date("2026-12-13"),
+                  totalDays: 3,
+                  travelers: 2,
+                  totalBudget: 50000,
+                  currency: "INR"
+                }
+              });
+              const fetched = await prisma.trip.findUnique({ where: { id: trip.id } });
+              if (!fetched || fetched.destination !== "Goa") throw new Error("CRUD verification failed");
+              await prisma.user.delete({ where: { id: user.id } });
+              console.log("PostgreSQL migration & CRUD verification passed!");
+            }
+            main().catch(err => { console.error(err); process.exit(1); }).finally(() => prisma.$disconnect());
+          '
+
+      - name: Backend TypeScript Build
+        working-directory: backend
+        run: npm run build
+
+      - name: Backend Jest Tests (SQLite dev schema)
+        working-directory: backend
+        env:
+          DATABASE_URL: file:./dev.db
+        run: |
+          npm run prisma:generate:sqlite
+          npx prisma db push --schema=prisma/sqlite/schema.prisma --skip-generate
+          npx jest --detectOpenHandles --forceExit --testTimeout=60000
+
+      - name: Frontend Production Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
