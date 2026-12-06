@@ -58,8 +58,6 @@ export class AuthService {
         role: 'USER',
         preferences: {
           create: {
-            preferredAirlines: JSON.stringify([]),
-            dietaryPref: JSON.stringify([]),
             travelPace: 'BALANCED',
             currency: 'INR',
             hotelMinRating: 3.5
