@@ -38,6 +38,30 @@ jobs:
         working-directory: backend
         run: npm ci
 
+      - name: Verify Migration SQL Files Have No UTF-8 BOM
+        working-directory: backend
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            function checkDir(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, entry.name);
+                if (entry.isDirectory()) checkDir(p);
+                else if (entry.name.endsWith(".sql") || entry.name.endsWith(".toml")) {
+                  const buf = fs.readFileSync(p);
+                  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) {
+                    throw new Error(`UTF-8 BOM detected in ${p}`);
+                  }
+                }
+              }
+            }
+            checkDir("prisma/migrations");
+            checkDir("prisma/sqlite/migrations");
+            console.log("All migration files verified clean (no BOM).");
+          '
+
       - name: Generate PostgreSQL Prisma Client & Deploy Migrations to Clean DB
         working-directory: backend
         env:

@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/db/prisma';
@@ -126,6 +128,43 @@ describe('Phase 6A: Production Readiness & Security Hardening', () => {
       expect(res.status).toBe(503);
       expect(res.body.status).toBe('degraded');
       expect(res.body.database).toBe('degraded');
+    });
+  });
+
+  describe('5. Prisma Migration File Encoding Hygiene', () => {
+    it('should contain zero UTF-8 BOM or UTF-16 BOM characters in any migration SQL or lock file', () => {
+      const prismaRoot = path.resolve(__dirname, '../prisma');
+      const migrationDirs = [
+        path.join(prismaRoot, 'migrations'),
+        path.join(prismaRoot, 'sqlite', 'migrations')
+      ];
+
+      const checkedFiles: string[] = [];
+
+      const walk = (dir: string) => {
+        if (!fs.existsSync(dir)) return;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const fullPath = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            walk(fullPath);
+          } else if (entry.name.endsWith('.sql') || entry.name.endsWith('.toml')) {
+            const buf = fs.readFileSync(fullPath);
+            const hasUtf8Bom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+            const hasUtf16Bom =
+              buf.length >= 2 &&
+              ((buf[0] === 0xfe && buf[1] === 0xff) || (buf[0] === 0xff && buf[1] === 0xfe));
+            expect({ file: fullPath, hasUtf8Bom, hasUtf16Bom }).toEqual({
+              file: fullPath,
+              hasUtf8Bom: false,
+              hasUtf16Bom: false
+            });
+            checkedFiles.push(fullPath);
+          }
+        }
+      };
+
+      migrationDirs.forEach(walk);
+      expect(checkedFiles.length).toBeGreaterThanOrEqual(4);
     });
   });
 });
