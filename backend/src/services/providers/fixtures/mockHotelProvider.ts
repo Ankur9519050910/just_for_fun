@@ -6,8 +6,8 @@ interface HotelFixtureTemplate {
   hotelId: string;
   address: string;
   city: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   starRating: number;
   userRating: number;
   pricePerNightINR: number;
@@ -75,8 +75,8 @@ export class DeterministicMockHotelProvider implements IHotelProvider {
         hotelId: 'MOCK_HOTEL_GEN_01',
         address: `Central Boulevard, ${params.destination}`,
         city: params.destination,
-        latitude: typeof params.latitude === 'number' ? params.latitude : 0,
-        longitude: typeof params.longitude === 'number' ? params.longitude : 0,
+        latitude: typeof params.latitude === 'number' ? params.latitude : null,
+        longitude: typeof params.longitude === 'number' ? params.longitude : null,
         starRating: 4.0,
         userRating: 4.3,
         pricePerNightINR: 3800,

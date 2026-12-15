@@ -54,8 +54,8 @@ export interface HotelOption {
   hotelId: string;
   address: string;
   city: string;
-  latitude: number;
-  longitude: number;
+  latitude?: number | null;
+  longitude?: number | null;
   starRating: number;
   userRating: number;
   pricePerNight: number;

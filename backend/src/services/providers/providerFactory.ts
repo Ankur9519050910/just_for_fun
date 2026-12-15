@@ -33,7 +33,8 @@ export class ResilientFlightService {
         if (results.length > 0) {
           return { results };
         }
-        logger.warn('Amadeus returned 0 flight offers for test criteria, checking fallback...', 'ResilientFlightService');
+        logger.info('Amadeus returned 0 flight offers for search criteria', 'ResilientFlightService');
+        return { results: [] };
       } catch (error: any) {
         const errorRecord: ProviderErrorRecord = {
           provider: 'AMADEUS_SELF_SERVICE',
@@ -88,7 +89,8 @@ export class ResilientHotelService {
         if (results.length > 0) {
           return { results };
         }
-        logger.warn('Amadeus returned 0 hotel offers, checking fallback...', 'ResilientHotelService');
+        logger.info('Amadeus returned 0 hotel offers for search criteria', 'ResilientHotelService');
+        return { results: [] };
       } catch (error: any) {
         const errorRecord: ProviderErrorRecord = {
           provider: 'AMADEUS_HOTEL_API',

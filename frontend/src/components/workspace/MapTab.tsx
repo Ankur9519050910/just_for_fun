@@ -93,8 +93,8 @@ export const MapTab: React.FC<MapTabProps> = ({
       centerLat = destinationCoords!.lat;
       centerLng = destinationCoords!.lng;
     } else if (validHotels.length > 0) {
-      centerLat = validHotels[0].latitude;
-      centerLng = validHotels[0].longitude;
+      centerLat = validHotels[0].latitude!;
+      centerLng = validHotels[0].longitude!;
     } else if (allActivities.length > 0) {
       centerLat = allActivities[0].activity.latitude!;
       centerLng = allActivities[0].activity.longitude!;
@@ -118,7 +118,7 @@ export const MapTab: React.FC<MapTabProps> = ({
 
     // 1. Plot Hotel Markers
     validHotels.forEach((hotel) => {
-      const latLng = L.latLng(hotel.latitude, hotel.longitude);
+      const latLng = L.latLng(hotel.latitude!, hotel.longitude!);
       bounds.extend(latLng);
 
       const hotelIcon = L.divIcon({

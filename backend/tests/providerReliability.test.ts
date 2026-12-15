@@ -4,6 +4,8 @@ import {
   parseRetryAfterMs
 } from '../src/utils/httpRetry';
 import { AmadeusClient, amadeusClient } from '../src/services/providers/amadeus/amadeusClient';
+import { AmadeusHotelProvider } from '../src/services/providers/amadeus/amadeusHotelProvider';
+import { DeterministicMockHotelProvider } from '../src/services/providers/fixtures/mockHotelProvider';
 import { ResilientFlightService, ResilientHotelService } from '../src/services/providers/providerFactory';
 import { validateEnv } from '../src/config/env';
 
@@ -242,6 +244,101 @@ describe('Phase 6B.1: API Provider Reliability Suite', () => {
       expect(hotelRes.errorRecord).toBeUndefined();
       expect(hotelRes.results[0].isMockData).toBe(false);
       expect(hotelRes.results[0].source).toBe('AMADEUS_TEST_SANDBOX');
+    });
+  });
+
+  describe('5. Hotel Discovery Error Propagation, Empty Results & Null Coordinates', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should propagate error when both geocode and city-code discovery fail, producing ProviderErrorRecord and mock fallback', async () => {
+      const hotelSvc = new ResilientHotelService();
+
+      jest.spyOn(amadeusClient, 'isConfigured').mockReturnValue(true);
+      jest
+        .spyOn(amadeusClient, 'get')
+        .mockRejectedValueOnce({ response: { status: 503 }, message: 'Geocode Service Unavailable' })
+        .mockRejectedValueOnce({ response: { status: 502 }, message: 'City Search Bad Gateway' });
+
+      const res = await hotelSvc.searchHotels({
+        destination: 'Jaipur',
+        cityIataCode: 'JAI',
+        latitude: 26.9124,
+        longitude: 75.7873,
+        checkInDate: '2026-12-10',
+        checkOutDate: '2026-12-12',
+        guests: 2
+      });
+
+      expect(res.errorRecord).toBeDefined();
+      expect(res.errorRecord!.provider).toBe('AMADEUS_HOTEL_API');
+      expect(res.errorRecord!.errorCode).toBe('HTTP_502');
+      expect(res.errorRecord!.fallbackTriggered).toBe(true);
+      expect(res.results.length).toBeGreaterThan(0);
+      expect(res.results[0].isMockData).toBe(true);
+      expect(res.results[0].source).toBe('SIMULATED_MOCK_FIXTURE');
+      expect(res.results[0].notice).toContain('EXPLICIT FALLBACK');
+    });
+
+    it('should distinguish genuine empty hotel results from API failures', async () => {
+      const hotelSvc = new ResilientHotelService();
+
+      jest.spyOn(amadeusClient, 'isConfigured').mockReturnValue(true);
+      jest
+        .spyOn(amadeusClient, 'get')
+        .mockResolvedValueOnce({ data: [] }) // geocode returns 0 hotels
+        .mockResolvedValueOnce({ data: [] }); // city search returns 0 hotels
+
+      const res = await hotelSvc.searchHotels({
+        destination: 'SmallTown',
+        cityIataCode: 'SMT',
+        latitude: 12.0,
+        longitude: 76.0,
+        checkInDate: '2026-12-10',
+        checkOutDate: '2026-12-12',
+        guests: 2
+      });
+
+      expect(res.errorRecord).toBeUndefined();
+      expect(res.results).toEqual([]);
+    });
+
+    it('should preserve unknown hotel coordinates as null rather than fabricating (0, 0)', async () => {
+      const mockProvider = new DeterministicMockHotelProvider();
+      const mockHotels = await mockProvider.searchHotels({
+        destination: 'UnknownPlace',
+        checkInDate: '2026-12-10',
+        checkOutDate: '2026-12-12',
+        guests: 2
+      });
+      expect(mockHotels[0].latitude).toBeNull();
+      expect(mockHotels[0].longitude).toBeNull();
+
+      const liveProvider = new AmadeusHotelProvider();
+      jest
+        .spyOn(amadeusClient, 'get')
+        .mockResolvedValueOnce({ data: [{ hotelId: 'H_NO_COORDS' }] })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              hotel: { hotelId: 'H_NO_COORDS', name: 'No Coords Hotel' },
+              offers: [{ price: { total: '6000', currency: 'INR' } }]
+            }
+          ]
+        });
+
+      const liveHotels = await liveProvider.searchHotels({
+        destination: 'RemoteCity',
+        cityIataCode: 'RMC',
+        checkInDate: '2026-12-10',
+        checkOutDate: '2026-12-12',
+        guests: 2
+      });
+
+      expect(liveHotels.length).toBe(1);
+      expect(liveHotels[0].latitude).toBeNull();
+      expect(liveHotels[0].longitude).toBeNull();
     });
   });
 });

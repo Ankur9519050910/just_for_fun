@@ -20,6 +20,7 @@ export class AmadeusHotelProvider implements IHotelProvider {
       !isNaN(params.longitude);
 
     let hotelIds: string[] = [];
+    let lastDiscoveryError: any = null;
 
     if (hasValidCoords) {
       try {
@@ -34,6 +35,7 @@ export class AmadeusHotelProvider implements IHotelProvider {
         const hotels = listData.data || [];
         hotelIds = hotels.slice(0, 5).map((h: any) => h.hotelId);
       } catch (err: any) {
+        lastDiscoveryError = err;
         logger.warn('Failed to query hotel list by geocode, attempting city search fallback', 'AmadeusHotelProvider', err.message);
       }
     }
@@ -44,12 +46,19 @@ export class AmadeusHotelProvider implements IHotelProvider {
           cityCode: params.cityIataCode
         });
         hotelIds = (cityListData.data || []).slice(0, 5).map((h: any) => h.hotelId);
+        // City search succeeded; clear prior geocode error
+        lastDiscoveryError = null;
       } catch (err: any) {
+        lastDiscoveryError = err;
         logger.warn('Failed to query hotel list by city code', 'AmadeusHotelProvider', err.message);
       }
     }
 
     if (hotelIds.length === 0) {
+      if (lastDiscoveryError) {
+        // Propagate API discovery failure so ResilientHotelService records ProviderErrorRecord and triggers explicit mock fallback
+        throw lastDiscoveryError;
+      }
       logger.info('No Amadeus hotel IDs found for given coordinates/city', 'AmadeusHotelProvider');
       return [];
     }
@@ -77,8 +86,8 @@ export class AmadeusHotelProvider implements IHotelProvider {
         hotelId: hotel.hotelId || `HOTEL_${index}`,
         address: hotel.address?.lines?.join(', ') || params.destination,
         city: hotel.address?.cityName || params.destination,
-        latitude: hotel.latitude ?? params.latitude ?? 0,
-        longitude: hotel.longitude ?? params.longitude ?? 0,
+        latitude: typeof hotel.latitude === 'number' ? hotel.latitude : (typeof params.latitude === 'number' ? params.latitude : null),
+        longitude: typeof hotel.longitude === 'number' ? hotel.longitude : (typeof params.longitude === 'number' ? params.longitude : null),
         starRating: parseFloat(hotel.rating || '4.0'),
         userRating: 4.3,
         pricePerNight,
