@@ -2,6 +2,8 @@ import axios from 'axios';
 import { IWeatherProvider } from '../interfaces';
 import { WeatherForecastDay } from '../../../agent/types';
 import { logger } from '../../../config/logger';
+import { env } from '../../../config/env';
+import { executeWithRetry } from '../../../utils/httpRetry';
 
 // WMO Weather interpretation codes (WW)
 function interpretWeatherCode(code: number): string {
@@ -21,15 +23,23 @@ export class OpenMeteoWeatherProvider implements IWeatherProvider {
     logger.info(`Fetching Open-Meteo forecast for (${latitude}, ${longitude})`, 'OpenMeteoWeatherProvider');
 
     try {
-      const response = await axios.get('https://api.open-meteo.com/v1/forecast', {
-        params: {
-          latitude,
-          longitude,
-          daily: 'weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-          timezone: 'auto'
-        },
-        timeout: 5000
-      });
+      const response = await executeWithRetry(
+        () =>
+          axios.get('https://api.open-meteo.com/v1/forecast', {
+            params: {
+              latitude,
+              longitude,
+              daily: 'weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+              timezone: 'auto'
+            },
+            timeout: env.EXTERNAL_API_TIMEOUT_MS
+          }),
+        {
+          maxRetries: 2,
+          baseDelayMs: 250,
+          context: 'OpenMeteoWeatherProvider'
+        }
+      );
 
       const daily = response.data?.daily;
       if (!daily || !daily.time) {

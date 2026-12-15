@@ -3,6 +3,8 @@ import { IDestinationProvider } from '../interfaces';
 import { DestinationAttraction } from '../../../agent/types';
 import { AIRPORT_REGISTRY } from '../../../agent/intentParser';
 import { logger } from '../../../config/logger';
+import { env } from '../../../config/env';
+import { executeWithRetry } from '../../../utils/httpRetry';
 
 interface DestinationMetadata {
   latitude: number;
@@ -191,15 +193,23 @@ export class DestinationProvider implements IDestinationProvider {
 
     // 2. Reliable geocoding integration via Open-Meteo Geocoding API
     try {
-      const response = await axios.get('https://geocoding-api.open-meteo.com/v1/search', {
-        params: {
-          name: destination,
-          count: 1,
-          language: 'en',
-          format: 'json'
-        },
-        timeout: 4000
-      });
+      const response = await executeWithRetry(
+        () =>
+          axios.get('https://geocoding-api.open-meteo.com/v1/search', {
+            params: {
+              name: destination,
+              count: 1,
+              language: 'en',
+              format: 'json'
+            },
+            timeout: Math.min(env.EXTERNAL_API_TIMEOUT_MS, 4000)
+          }),
+        {
+          maxRetries: 2,
+          baseDelayMs: 250,
+          context: 'DestinationProvider:Geocode'
+        }
+      );
 
       const results = response.data?.results;
       if (results && results.length > 0) {

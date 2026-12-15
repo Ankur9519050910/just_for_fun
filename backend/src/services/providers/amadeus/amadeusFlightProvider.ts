@@ -14,7 +14,10 @@ function parseIsoDuration(durationStr: string): number {
 
 export class AmadeusFlightProvider implements IFlightProvider {
   public readonly providerName = 'AMADEUS_SELF_SERVICE';
-  public readonly defaultSource: InventorySource = 'AMADEUS_TEST_SANDBOX';
+
+  public get defaultSource(): InventorySource {
+    return amadeusClient.getInventorySource();
+  }
 
   async searchFlights(params: FlightSearchParams): Promise<NormalizedFlightOffer[]> {
     logger.info(`Searching Amadeus Flight Offers: ${params.originAirport} -> ${params.destAirport} (${params.departureDate})`, 'AmadeusFlightProvider');
@@ -75,7 +78,10 @@ export class AmadeusFlightProvider implements IFlightProvider {
         isMockData: false,
         retrievedAt: new Date().toISOString(),
         searchParams: params as unknown as Record<string, unknown>,
-        notice: 'Verified live inventory from Amadeus Self-Service Test Sandbox'
+        notice:
+          this.defaultSource === 'AMADEUS_PRODUCTION'
+            ? 'Verified live inventory from Amadeus Production API'
+            : 'Verified live inventory from Amadeus Self-Service Test Sandbox'
       };
     });
 
